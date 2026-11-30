@@ -40,6 +40,7 @@ public record TransaccionResponse(
         LocalDate prestamoFechaDevolucion,
         Long prestamoOrigenId,
         String categoriaCodigoSistema,
-        BigDecimal prestamoMontoDevuelto
+        BigDecimal prestamoMontoDevuelto,
+        java.util.List<Long> prestamoOrigenIds
 ) {
 }

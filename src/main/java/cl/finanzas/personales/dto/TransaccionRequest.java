@@ -36,6 +36,15 @@ public record TransaccionRequest(
         LocalDate prestamoFechaDevolucion,
         Long prestamoOrigenId,
         @DecimalMin(value = "0.01", message = "El monto devuelto debe ser mayor que cero")
-        BigDecimal prestamoMontoDevuelto
+        BigDecimal prestamoMontoDevuelto,
+        /** Préstamos que salda la devolución. Si viene vacío se usa prestamoOrigenId. */
+        java.util.List<Long> prestamoOrigenIds
 ) {
+    /** Los préstamos seleccionados, sin repetir; vacío si no es una devolución. */
+    public java.util.List<Long> prestamosSeleccionados() {
+        if (prestamoOrigenIds != null && !prestamoOrigenIds.isEmpty()) {
+            return prestamoOrigenIds.stream().filter(java.util.Objects::nonNull).distinct().toList();
+        }
+        return prestamoOrigenId == null ? java.util.List.of() : java.util.List.of(prestamoOrigenId);
+    }
 }

@@ -74,9 +74,22 @@ public class Transaccion {
     @Column(name = "prestamo_monto_devuelto", precision = 14, scale = 2)
     private BigDecimal prestamoMontoDevuelto;
 
+    /** El préstamo más antiguo que salda esta devolución; null si no es una devolución. */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "prestamo_origen_id")
     private Transaccion prestamoOrigen;
+
+    /**
+     * Todos los préstamos que salda esta devolución (incluye prestamoOrigen). Lo devuelto se
+     * reparte del más antiguo al más nuevo.
+     */
+    @ManyToMany(fetch = FetchType.LAZY)
+    @JoinTable(
+            name = "transaccion_prestamo_origen",
+            joinColumns = @JoinColumn(name = "transaccion_id"),
+            inverseJoinColumns = @JoinColumn(name = "prestamo_id")
+    )
+    private Set<Transaccion> prestamosOrigen = new HashSet<>();
 
     @Column(name = "es_recurrente", nullable = false)
     private boolean esRecurrente = false;
