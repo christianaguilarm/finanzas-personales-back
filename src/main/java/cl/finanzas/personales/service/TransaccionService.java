@@ -231,6 +231,7 @@ public class TransaccionService {
                 ? (request.frecuenciaRecurrencia() != null ? request.frecuenciaRecurrencia() : FrecuenciaRecurrencia.MENSUAL) : null);
         transaccion.setTotalCuotas(request.totalCuotas());
         transaccion.setCuotaActual(request.cuotaActual());
+        transaccion.setIncluirEnTotales(request.incluirEnTotalesONoNulo());
         asignarPrestamo(transaccion, request);
 
         // Actualizar relaciones opcionales por id (si viene null, limpia la relación)
@@ -522,14 +523,23 @@ public class TransaccionService {
         proyectadas.removeIf(TransaccionService::esPagoTarjeta);
 
         List<ProyeccionCategoriaResponse> ingresos = agruparPorCategoriaRaiz(
-                proyectadas.stream().filter(t -> t.getTipo() == TipoTransaccion.INGRESO).toList()
+                proyectadas.stream().filter(Transaccion::isIncluirEnTotales)
+                        .filter(t -> t.getTipo() == TipoTransaccion.INGRESO).toList()
         );
         List<ProyeccionCategoriaResponse> egresos = agruparPorCategoriaRaiz(
-                proyectadas.stream().filter(t -> t.getTipo() == TipoTransaccion.EGRESO).toList()
+                proyectadas.stream().filter(Transaccion::isIncluirEnTotales)
+                        .filter(t -> t.getTipo() == TipoTransaccion.EGRESO).toList()
         );
 
         BigDecimal ingresoTotal = sumar(ingresos);
         BigDecimal egresoTotal = sumar(egresos);
+        // Lo que el usuario dejó fuera de los totales no es ingreso ni gasto del mes, pero sí
+        // mueve el saldo: entra al total del periodo como un neto aparte.
+        BigDecimal netoFueraDeTotales = proyectadas.stream()
+                .filter(t -> !t.isIncluirEnTotales())
+                .map(t -> t.getTipo() == TipoTransaccion.INGRESO ? t.getMonto()
+                        : t.getTipo() == TipoTransaccion.EGRESO ? t.getMonto().negate() : BigDecimal.ZERO)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
 
         // El arrastre se calcula aparte de los flujos del periodo: sumarlo como ingreso
         // inflaría el total del mes y mostraría dos veces el mismo saldo.
@@ -540,7 +550,8 @@ public class TransaccionService {
                 saldoInicio,
                 ingresoTotal,
                 egresoTotal,
-                saldoInicio.add(ingresoTotal).subtract(egresoTotal),
+                netoFueraDeTotales,
+                saldoInicio.add(ingresoTotal).subtract(egresoTotal).add(netoFueraDeTotales),
                 ingresos,
                 egresos,
                 detallarProyeccion(proyectadas, periodo),
@@ -1050,7 +1061,8 @@ public class TransaccionService {
                         transaccion.getFrecuenciaRecurrencia() != null ? transaccion.getFrecuenciaRecurrencia().name() : null,
                         transaccion.getCuotaActual(),
                         transaccion.getTotalCuotas(),
-                        transaccion.getId()
+                        transaccion.getId(),
+                        transaccion.isIncluirEnTotales()
                 );
     }
 
