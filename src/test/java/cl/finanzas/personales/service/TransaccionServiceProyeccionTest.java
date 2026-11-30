@@ -386,6 +386,33 @@ class TransaccionServiceProyeccionTest {
     }
 
     @Test
+    @DisplayName("Un mes futuro incluye lo ya registrado para ese periodo, como compras con tarjeta facturadas ahí")
+    void mesFuturoIncluyeLoYaRegistradoParaEsePeriodo() {
+        YearMonth diciembre = YearMonth.of(2026, 12);
+        Transaccion arriendoRecurrente = recurrente(71L, TipoTransaccion.EGRESO, cuentaCorriente, arriendo,
+                new BigDecimal("400000.00"), "Arriendo");
+        Transaccion cuotaDeDiciembre = cuota(72L, TipoTransaccion.EGRESO, cuentaCorriente, salud,
+                new BigDecimal("20000.00"), diciembre, 6, 6);
+        Transaccion compraConTarjeta = base(73L, TipoTransaccion.EGRESO, cuentaCorriente, mercaderia,
+                new BigDecimal("15000.00"), "Compra facturada en diciembre");
+        compraConTarjeta.setFecha(LocalDate.of(2026, 10, 30));
+        compraConTarjeta.setPeriodoFacturacion(diciembre);
+        when(ocurrenciaRecurrenteOmitidaRepository.findByUser_IdAndPeriodo(USER_ID, "2026-12")).thenReturn(List.of());
+
+        // La cuota 6/6 ya registrada vuelve en la consulta del periodo: no debe contarse dos veces.
+        ProyeccionResponse respuesta = proyectar(diciembre, List.of(arriendoRecurrente), List.of(cuotaDeDiciembre),
+                List.of(cuotaDeDiciembre, compraConTarjeta));
+
+        assertThat(respuesta.egresoTotal()).isEqualByComparingTo("435000.00");
+        assertThat(respuesta.transacciones())
+                .extracting(ProyeccionTransaccionResponse::transaccionId)
+                .containsExactlyInAnyOrder(71L, 72L, 73L);
+        assertThat(respuesta.transacciones())
+                .filteredOn(t -> t.transaccionId() == 73L)
+                .allMatch(ProyeccionTransaccionResponse::esRealizada);
+    }
+
+    @Test
     @DisplayName("Lo marcado fuera de los totales no suma a ingresos ni egresos pero sí al saldo")
     void excluyeDeLosTotalesLoMarcadoSinPerderElSaldo() {
         Transaccion prestamo = base(61L, TipoTransaccion.EGRESO, cuentaCorriente, mercaderia,
@@ -554,16 +581,13 @@ class TransaccionServiceProyeccionTest {
     }
 
     @Test
-    @DisplayName("La proyección de un mes futuro no suma transacciones ya registradas")
-    void noSumaLoRegistradoEnUnPeriodoQueNoEsElEnCurso() {
+    @DisplayName("La proyección de un mes futuro no suma lo registrado en otro periodo")
+    void noSumaLoRegistradoEnOtroPeriodo() {
         Transaccion cuota1 = cuota(1L, TipoTransaccion.EGRESO, cuentaCorriente, salud,
                 new BigDecimal("7000.00"), YearMonth.of(2026, 9), 1, 6);
-        Transaccion cena = base(2L, TipoTransaccion.EGRESO, cuentaCorriente, salud,
-                new BigDecimal("12000.00"), "Cena");
-        cena.setPeriodoFacturacion(PERIODO_EN_CURSO);
-
+        // La cena de octubre no vuelve en la consulta de noviembre (se filtra por periodoFacturacion).
         ProyeccionResponse noviembre = proyectar(YearMonth.of(2026, 11), List.of(), List.of(cuota1),
-                List.of(cena));
+                List.of());
 
         // Solo la cuota 3/6 proyectada desde septiembre; la cena de octubre no cuenta en noviembre.
         assertThat(noviembre.egresoTotal()).isEqualByComparingTo("7000.00");

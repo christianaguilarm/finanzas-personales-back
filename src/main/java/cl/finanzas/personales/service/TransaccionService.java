@@ -604,18 +604,20 @@ public class TransaccionService {
     }
 
     /**
-     * En el mes en curso una parte de los gastos ya ocurrió, así que la proyección se completa con
+     * En el mes en curso (o uno futuro) una parte de los gastos ya ocurrió, así que la proyección se completa con
      * lo que el usuario ya registró para ese periodo. Solo se suman las que todavía no estén
      * representadas: cada concepto recurrente y cada plan en cuotas ya se contaron con su fila
      * más reciente, que es justamente la del periodo en curso cuando ya existe, así que agregar
      * esa misma fila otra vez lo duplicaría.
      *
-     * Para los periodos futuros no se suma nada: todavía no hay transacciones que registradas.
+     * Los periodos futuros también pueden tener movimientos registrados: una compra con tarjeta
+     * hecha hoy se factura el mes siguiente, así que se suman con el mismo criterio. Los periodos
+     * pasados no se completan.
      */
     private List<Transaccion> registradasDelPeriodoEnCurso(Long userId, YearMonth periodo,
                                                            List<Transaccion> yaProyectadas,
                                                            Set<String> clavesOmitidas) {
-        if (!periodo.equals(YearMonth.now(clock))) {
+        if (periodo.isBefore(YearMonth.now(clock))) {
             return List.of();
         }
 
