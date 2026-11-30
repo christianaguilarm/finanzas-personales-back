@@ -21,6 +21,12 @@ public interface TransaccionRepository extends JpaRepository<Transaccion, Long>,
                                                                        cl.finanzas.personales.model.TipoTransaccion tipo);
 
     List<Transaccion> findByPrestamoOrigen_Id(Long prestamoOrigenId);
+
+    /** Devoluciones que incluyen el préstamo, aunque no sea el más antiguo de la devolución. */
+    List<Transaccion> findDistinctByPrestamosOrigen_Id(Long prestamoId);
+
+    /** Todas las devoluciones del usuario (siempre tienen el préstamo más antiguo en prestamoOrigen). */
+    List<Transaccion> findByUser_IdAndPrestamoOrigenIsNotNull(Long userId);
     @Query("""
             SELECT t.tipo AS tipo, COALESCE(c.nombre, 'Sin categoría') AS categoria,
                    t.medio AS medio, SUM(t.monto) AS total, COUNT(t) AS cantidad

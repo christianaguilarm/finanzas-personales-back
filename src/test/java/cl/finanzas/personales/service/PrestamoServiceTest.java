@@ -32,11 +32,12 @@ class PrestamoServiceTest {
         origen.setPrestamoFechaDevolucion(LocalDate.of(2026, 11, 1));
         Transaccion abono = new Transaccion();
         abono.setMonto(new BigDecimal("12000"));
+        abono.setPrestamoOrigen(origen);
 
         when(categorias.findByUserId(1L)).thenReturn(List.of(categoria));
         when(transacciones.findByUser_IdAndCategoria_CodigoSistemaAndTipo(1L, "PRESTAMO_EGRESO", TipoTransaccion.EGRESO))
                 .thenReturn(List.of(origen));
-        when(transacciones.findByPrestamoOrigen_Id(7L)).thenReturn(List.of(abono));
+        when(transacciones.findByUser_IdAndPrestamoOrigenIsNotNull(1L)).thenReturn(List.of(abono));
 
         var resultado = new PrestamoService(categorias, transacciones).obtenerPrestamos(1L);
         assertThat(resultado).hasSize(1);
@@ -71,7 +72,7 @@ class PrestamoServiceTest {
                 .thenReturn(List.of(pagoAJuan));
         when(transacciones.findByUser_IdAndCategoria_CodigoSistemaAndTipo(1L, "PRESTAMO_INGRESO", TipoTransaccion.INGRESO))
                 .thenReturn(List.of(recibido, devolucionRecibida));
-        when(transacciones.findByPrestamoOrigen_Id(9L)).thenReturn(List.of(pagoAJuan));
+        when(transacciones.findByUser_IdAndPrestamoOrigenIsNotNull(1L)).thenReturn(List.of(pagoAJuan, devolucionRecibida));
 
         var resultado = new PrestamoService(categorias, transacciones).obtenerPrestamos(1L);
         assertThat(resultado).hasSize(1);
@@ -131,6 +132,60 @@ class PrestamoServiceTest {
         assertThat(PrestamoService.devueltoAplicado(new BigDecimal("500000"),
                 List.of(cuota("20000", 3, 1), cuota("20002", 3, 2))))
                 .isEqualByComparingTo("60000");
+    }
+
+    private static Transaccion prestamo(long id, String monto, LocalDate fecha) {
+        Transaccion t = new Transaccion();
+        t.setId(id);
+        t.setMonto(new BigDecimal(monto));
+        t.setFecha(fecha);
+        return t;
+    }
+
+    private static Transaccion devolucion(long id, String monto, LocalDate fecha, Transaccion... prestamos) {
+        Transaccion t = prestamo(id, monto, fecha);
+        t.setPrestamoOrigen(prestamos[0]);
+        t.setPrestamosOrigen(java.util.Set.of(prestamos));
+        return t;
+    }
+
+    @Test
+    void unaDevolucionSeRepartePrimeroAlPrestamoMasAntiguo() {
+        // Debo 100 y 50; devuelvo 120: salda los 100 y abona 20 a los 50.
+        Transaccion de100 = prestamo(1L, "100", LocalDate.of(2026, 11, 1));
+        Transaccion de50 = prestamo(2L, "50", LocalDate.of(2026, 11, 10));
+        var devuelto = PrestamoService.devueltoPorPrestamo(List.of(de100, de50),
+                List.of(devolucion(3L, "120", LocalDate.of(2026, 11, 20), de50, de100)));
+        assertThat(devuelto.get(1L)).isEqualByComparingTo("100");
+        assertThat(devuelto.get(2L)).isEqualByComparingTo("20");
+    }
+
+    @Test
+    void elSobranteDeUnPrestamoPasaAlSiguienteYLasDevolucionesSeAplicanEnOrden() {
+        Transaccion de100 = prestamo(1L, "100", LocalDate.of(2026, 11, 1));
+        Transaccion de50 = prestamo(2L, "50", LocalDate.of(2026, 11, 10));
+        // Primero 60 solo al de 100; después 70 a los dos: 40 terminan el de 100 y 30 van al de 50.
+        var devuelto = PrestamoService.devueltoPorPrestamo(List.of(de100, de50), List.of(
+                devolucion(4L, "70", LocalDate.of(2026, 11, 25), de100, de50),
+                devolucion(3L, "60", LocalDate.of(2026, 11, 15), de100)));
+        assertThat(devuelto.get(1L)).isEqualByComparingTo("100");
+        assertThat(devuelto.get(2L)).isEqualByComparingTo("30");
+    }
+
+    @Test
+    void devolucionEnCuotasAVariosPrestamosRepartesuMontoDeclarado() {
+        Transaccion de100 = prestamo(1L, "100000", LocalDate.of(2026, 11, 1));
+        Transaccion de50 = prestamo(2L, "50000", LocalDate.of(2026, 11, 10));
+        Transaccion plan = devolucion(3L, "13000", LocalDate.of(2026, 11, 20), de100, de50);
+        plan.setTotalCuotas(12);
+        plan.setCuotaActual(1);
+        plan.setPrestamoMontoDevuelto(new BigDecimal("120000"));
+        Transaccion cuota2 = devolucion(4L, "13002", LocalDate.of(2026, 12, 20), de100, de50);
+        cuota2.setTotalCuotas(12);
+        cuota2.setCuotaActual(2);
+        var devuelto = PrestamoService.devueltoPorPrestamo(List.of(de100, de50), List.of(plan, cuota2));
+        assertThat(devuelto.get(1L)).isEqualByComparingTo("100000");
+        assertThat(devuelto.get(2L)).isEqualByComparingTo("20000");
     }
 
     @Test
