@@ -267,10 +267,11 @@ public class TransaccionService {
             );
         }
 
-        transaccion.getTags().clear();
-        if (!transaccionRepository.findByPrestamoOrigen_Id(transaccionId).isEmpty()) {
+        if (!transaccionRepository.findDistinctByPrestamosOrigen_Id(transaccionId).isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El préstamo tiene devoluciones asociadas");
         }
+        transaccion.getTags().clear();
+        transaccion.getPrestamosOrigen().clear();
         transaccionRepository.delete(transaccion);
     }
 
@@ -279,11 +280,11 @@ public class TransaccionService {
         boolean esPrestamo = categoria != null && categoria.isActivo() &&
                 ("PRESTAMO_EGRESO".equals(categoria.getCodigoSistema()) || "PRESTAMO_INGRESO".equals(categoria.getCodigoSistema()));
         if (!esPrestamo) {
-            if (request.prestamoPersona() != null || request.prestamoFechaDevolucion() != null || request.prestamoOrigenId() != null
-                    || request.prestamoMontoDevuelto() != null) {
+            if (request.prestamoPersona() != null || request.prestamoFechaDevolucion() != null
+                    || !request.prestamosSeleccionados().isEmpty() || request.prestamoMontoDevuelto() != null) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Los datos de préstamo requieren la categoría Préstamo");
             }
-            if (transaccionId != null && !transaccionRepository.findByPrestamoOrigen_Id(transaccionId).isEmpty()) {
+            if (transaccionId != null && !transaccionRepository.findDistinctByPrestamosOrigen_Id(transaccionId).isEmpty()) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El préstamo tiene devoluciones asociadas");
             }
             return;
@@ -294,8 +295,9 @@ public class TransaccionService {
         }
         // Sin origen es un préstamo nuevo: egreso = le prestaste a alguien, ingreso = alguien te prestó.
         // Con origen es una devolución del préstamo de la dirección contraria.
-        List<Transaccion> devoluciones = transaccionId == null ? List.of() : transaccionRepository.findByPrestamoOrigen_Id(transaccionId);
-        if (request.prestamoOrigenId() == null) {
+        List<Transaccion> devoluciones = transaccionId == null ? List.of() : transaccionRepository.findDistinctByPrestamosOrigen_Id(transaccionId);
+        List<Long> seleccionados = request.prestamosSeleccionados();
+        if (seleccionados.isEmpty()) {
             if (request.prestamoMontoDevuelto() != null) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El monto devuelto solo aplica a devoluciones en cuotas");
             }
@@ -319,23 +321,38 @@ public class TransaccionService {
             return;
         }
         if (request.prestamoPersona() != null || request.prestamoFechaDevolucion() != null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La devolución solo requiere seleccionar un préstamo pendiente");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La devolución solo requiere seleccionar préstamos pendientes");
         }
-        if (!devoluciones.isEmpty() || request.prestamoOrigenId().equals(transaccionId)) {
+        if (!devoluciones.isEmpty() || seleccionados.contains(transaccionId)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Un préstamo no puede ser a la vez una devolución");
         }
         TipoTransaccion tipoOrigen = tipo == TipoTransaccion.EGRESO ? TipoTransaccion.INGRESO : TipoTransaccion.EGRESO;
         String codigoOrigen = tipoOrigen == TipoTransaccion.EGRESO ? "PRESTAMO_EGRESO" : "PRESTAMO_INGRESO";
-        Transaccion origen = transaccionRepository.findById(request.prestamoOrigenId())
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "El préstamo no existe"));
-        if (!origen.getUser().getId().equals(userId) || origen.getTipo() != tipoOrigen || origen.getPrestamoOrigen() != null ||
-                origen.getCategoria() == null || !codigoOrigen.equals(origen.getCategoria().getCodigoSistema())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El préstamo no pertenece al usuario");
+        List<Transaccion> origenes = new ArrayList<>();
+        for (Long id : seleccionados) {
+            Transaccion origen = transaccionRepository.findById(id)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "El préstamo no existe"));
+            if (!origen.getUser().getId().equals(userId) || origen.getTipo() != tipoOrigen || origen.getPrestamoOrigen() != null ||
+                    origen.getCategoria() == null || !codigoOrigen.equals(origen.getCategoria().getCodigoSistema())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El préstamo no pertenece al usuario");
+            }
+            origenes.add(origen);
         }
-        List<Transaccion> otrasDevoluciones = transaccionRepository.findByPrestamoOrigen_Id(origen.getId()).stream()
+
+        // Saldo de cada préstamo sin contar esta misma devolución (al editarla, lo que ya aportaba vuelve a estar libre).
+        List<Transaccion> todosLosPrestamos = transaccionRepository
+                .findByUser_IdAndCategoria_CodigoSistemaAndTipo(userId, codigoOrigen, tipoOrigen).stream()
+                .filter(t -> t.getPrestamoOrigen() == null)
+                .toList();
+        List<Transaccion> otrasDevoluciones = transaccionRepository.findByUser_IdAndPrestamoOrigenIsNotNull(userId).stream()
                 .filter(t -> !t.getId().equals(transaccionId))
                 .toList();
-        BigDecimal devuelto = PrestamoService.devueltoAplicado(origen.getMonto(), otrasDevoluciones);
+        Map<Long, BigDecimal> devueltoPorPrestamo = PrestamoService.devueltoPorPrestamo(todosLosPrestamos, otrasDevoluciones);
+        BigDecimal pendiente = origenes.stream()
+                .map(o -> o.getMonto().subtract(devueltoPorPrestamo.getOrDefault(o.getId(), BigDecimal.ZERO)))
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        Set<Long> idsSeleccionados = new HashSet<>(seleccionados);
+
         Transaccion nueva = new Transaccion();
         nueva.setMonto(request.monto());
         nueva.setTotalCuotas(request.totalCuotas());
@@ -344,30 +361,35 @@ public class TransaccionService {
             if (request.prestamoMontoDevuelto() != null) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El monto devuelto solo aplica a devoluciones en cuotas");
             }
-        } else {
-            // Pagar con la tarjeta en cuotas: el total del plan puede incluir intereses. Si se indica
-            // cuánto del préstamo salda, eso es lo que cuenta; si no, el plan salda el préstamo.
-            // Otra cuota de un plan ya registrado no agrega nada.
-            BigDecimal totalPlan = request.monto().multiply(BigDecimal.valueOf(request.totalCuotas()));
-            if (request.prestamoMontoDevuelto() != null && request.prestamoMontoDevuelto().compareTo(totalPlan) > 0) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El monto devuelto no puede superar el total pagado en cuotas");
+            if (pendiente.signum() <= 0) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Los préstamos seleccionados ya están devueltos");
             }
-            if (otrasDevoluciones.stream().anyMatch(d -> PrestamoService.mismoPlan(d, nueva))) {
-                return;
-            }
-            if (devuelto.compareTo(origen.getMonto()) >= 0) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El préstamo ya está devuelto");
-            }
-            if (request.prestamoMontoDevuelto() == null) {
-                return;
-            }
-            if (devuelto.add(request.prestamoMontoDevuelto()).compareTo(origen.getMonto()) > 0) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El monto devuelto supera el saldo pendiente del préstamo");
+            if (request.monto().compareTo(pendiente) > 0) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, origenes.size() == 1
+                        ? "La devolución supera el saldo pendiente del préstamo"
+                        : "La devolución supera el saldo pendiente de los préstamos seleccionados");
             }
             return;
         }
-        if (devuelto.add(request.monto()).compareTo(origen.getMonto()) > 0) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La devolución supera el saldo pendiente del préstamo");
+        // Pagar con la tarjeta en cuotas: el total del plan puede incluir intereses. Si se indica
+        // cuánto de los préstamos salda, eso es lo que cuenta; si no, el plan los salda.
+        // Otra cuota de un plan ya registrado para los mismos préstamos no agrega nada.
+        BigDecimal totalPlan = request.monto().multiply(BigDecimal.valueOf(request.totalCuotas()));
+        if (request.prestamoMontoDevuelto() != null && request.prestamoMontoDevuelto().compareTo(totalPlan) > 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El monto devuelto no puede superar el total pagado en cuotas");
+        }
+        if (otrasDevoluciones.stream().anyMatch(d -> PrestamoService.mismoPlan(d, nueva)
+                && PrestamoService.idsPrestamos(d).equals(idsSeleccionados))) {
+            return;
+        }
+        if (pendiente.signum() <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, origenes.size() == 1
+                    ? "El préstamo ya está devuelto" : "Los préstamos seleccionados ya están devueltos");
+        }
+        if (request.prestamoMontoDevuelto() != null && request.prestamoMontoDevuelto().compareTo(pendiente) > 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, origenes.size() == 1
+                    ? "El monto devuelto supera el saldo pendiente del préstamo"
+                    : "El monto devuelto supera el saldo pendiente de los préstamos seleccionados");
         }
     }
 
@@ -375,7 +397,17 @@ public class TransaccionService {
         transaccion.setPrestamoPersona(request.prestamoPersona() == null ? null : request.prestamoPersona().trim());
         transaccion.setPrestamoFechaDevolucion(request.prestamoFechaDevolucion());
         transaccion.setPrestamoMontoDevuelto(request.prestamoMontoDevuelto());
-        transaccion.setPrestamoOrigen(request.prestamoOrigenId() == null ? null : transaccionRepository.findById(request.prestamoOrigenId()).orElseThrow());
+        List<Transaccion> origenes = request.prestamosSeleccionados().stream()
+                .map(id -> transaccionRepository.findById(id).orElseThrow())
+                .sorted(PrestamoService.POR_ANTIGUEDAD)
+                .toList();
+        // prestamoOrigen guarda el más antiguo: marca la fila como devolución y mantiene compatibles las lecturas antiguas.
+        transaccion.setPrestamoOrigen(origenes.isEmpty() ? null : origenes.get(0));
+        if (transaccion.getPrestamosOrigen() == null) {
+            transaccion.setPrestamosOrigen(new HashSet<>());
+        }
+        transaccion.getPrestamosOrigen().clear();
+        transaccion.getPrestamosOrigen().addAll(origenes);
     }
 
     private void validarReferenciasUsuario(Long userId, Long categoriaId, Long subcategoriaId, Long comercioId) {

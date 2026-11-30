@@ -106,8 +106,16 @@ public class TransaccionMapper {
                 entity.getPrestamoFechaDevolucion(),
                 entity.getPrestamoOrigen() != null ? entity.getPrestamoOrigen().getId() : null,
                 entity.getCategoria() != null ? entity.getCategoria().getCodigoSistema() : null,
-                entity.getPrestamoMontoDevuelto()
+                entity.getPrestamoMontoDevuelto(),
+                prestamoOrigenIds(entity)
         );
+    }
+
+    private java.util.List<Long> prestamoOrigenIds(Transaccion entity) {
+        if (entity.getPrestamosOrigen() != null && !entity.getPrestamosOrigen().isEmpty()) {
+            return entity.getPrestamosOrigen().stream().map(Transaccion::getId).sorted().toList();
+        }
+        return entity.getPrestamoOrigen() != null ? java.util.List.of(entity.getPrestamoOrigen().getId()) : java.util.List.of();
     }
 
     private Long resolverCategoriaRaizId(Categoria categoria) {
