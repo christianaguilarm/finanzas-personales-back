@@ -31,6 +31,7 @@ public class TransaccionMapper {
                 ? (dto.frecuenciaRecurrencia() != null ? dto.frecuenciaRecurrencia() : FrecuenciaRecurrencia.MENSUAL) : null);
         transaccion.setTotalCuotas(dto.totalCuotas());
         transaccion.setCuotaActual(dto.cuotaActual());
+        transaccion.setIncluirEnTotales(dto.incluirEnTotalesONoNulo());
 
         // Relaciones
         if (userId != null) {
@@ -107,7 +108,8 @@ public class TransaccionMapper {
                 entity.getPrestamoOrigen() != null ? entity.getPrestamoOrigen().getId() : null,
                 entity.getCategoria() != null ? entity.getCategoria().getCodigoSistema() : null,
                 entity.getPrestamoMontoDevuelto(),
-                prestamoOrigenIds(entity)
+                prestamoOrigenIds(entity),
+                entity.isIncluirEnTotales()
         );
     }
 

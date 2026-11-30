@@ -114,7 +114,7 @@ class TransaccionServicePrestamoTest {
     private TransaccionRequest devolucion(String monto, List<Long> prestamos) {
         return new TransaccionRequest(10L, TipoTransaccion.EGRESO, LocalDate.of(2026, 11, 20), YearMonth.of(2026, 11),
                 new BigDecimal(monto), 21L, null, MedioPago.DEBITO, null, "", false, null, null, null, null,
-                Set.of(), null, null, null, null, prestamos);
+                Set.of(), null, null, null, null, prestamos, null);
     }
 
     private static Categoria categoria(Long id, String codigo, TipoTransaccion tipo) {

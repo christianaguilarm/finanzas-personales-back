@@ -30,6 +30,7 @@ public record ProyeccionTransaccionResponse(
         String frecuenciaRecurrencia,
         Integer cuotaActual,
         Integer totalCuotas,
-        Long transaccionId
+        Long transaccionId,
+        boolean incluirEnTotales
 ) {
 }

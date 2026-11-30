@@ -17,6 +17,8 @@ public record ProyeccionResponse(
         BigDecimal saldoInicio,
         BigDecimal ingresoTotal,
         BigDecimal egresoTotal,
+        /** Neto (ingresos − egresos) de lo marcado fuera de los totales; entra en {@code total}. */
+        BigDecimal netoFueraDeTotales,
         BigDecimal total,
         List<ProyeccionCategoriaResponse> ingresosPorCategoria,
         List<ProyeccionCategoriaResponse> egresosPorCategoria,

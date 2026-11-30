@@ -244,7 +244,7 @@ class TransaccionServiceProyeccionTest {
         return new cl.finanzas.personales.dto.TransaccionRequest(cuentaCorriente.getId(), TipoTransaccion.EGRESO,
                 LocalDate.of(2026, 10, 1), PERIODO_EN_CURSO, BigDecimal.TEN, null, null,
                 MedioPago.DEBITO, null, "", recurrente, nombre, null, null, null, java.util.Set.of(),
-                null, null, null, null, null);
+                null, null, null, null, null, null);
     }
 
     @Test
@@ -383,6 +383,36 @@ class TransaccionServiceProyeccionTest {
 
         ProyeccionResponse mesPosterior = proyectar(YearMonth.of(2027, 9), List.of(), List.of(cuota));
         assertThat(mesPosterior.egresoTotal()).isEqualByComparingTo("0");
+    }
+
+    @Test
+    @DisplayName("Lo marcado fuera de los totales no suma a ingresos ni egresos pero sí al saldo")
+    void excluyeDeLosTotalesLoMarcadoSinPerderElSaldo() {
+        Transaccion prestamo = base(61L, TipoTransaccion.EGRESO, cuentaCorriente, mercaderia,
+                new BigDecimal("50000.00"), "Préstamo a Juan");
+        prestamo.setPeriodoFacturacion(PERIODO_EN_CURSO);
+        prestamo.setIncluirEnTotales(false);
+        Transaccion devolucionParcial = base(62L, TipoTransaccion.INGRESO, cuentaCorriente, sueldo,
+                new BigDecimal("30000.00"), "Juan devuelve");
+        devolucionParcial.setPeriodoFacturacion(PERIODO_EN_CURSO);
+        devolucionParcial.setIncluirEnTotales(false);
+        Transaccion compra = base(63L, TipoTransaccion.EGRESO, cuentaCorriente, mercaderia,
+                new BigDecimal("10000.00"), "Supermercado");
+        compra.setPeriodoFacturacion(PERIODO_EN_CURSO);
+        when(ocurrenciaRecurrenteOmitidaRepository.findByUser_IdAndPeriodo(USER_ID, "2026-10")).thenReturn(List.of());
+
+        ProyeccionResponse respuesta = proyectar(PERIODO_EN_CURSO, List.of(), List.of(),
+                List.of(prestamo, devolucionParcial, compra));
+
+        assertThat(respuesta.ingresoTotal()).isEqualByComparingTo("0");
+        assertThat(respuesta.egresoTotal()).isEqualByComparingTo("10000.00");
+        assertThat(respuesta.netoFueraDeTotales()).isEqualByComparingTo("-20000.00");
+        assertThat(respuesta.total()).isEqualByComparingTo("-30000.00");
+        assertThat(respuesta.transacciones()).hasSize(3);
+        assertThat(respuesta.transacciones())
+                .filteredOn(t -> !t.incluirEnTotales())
+                .extracting(ProyeccionTransaccionResponse::transaccionId)
+                .containsExactlyInAnyOrder(61L, 62L);
     }
 
     @Test
