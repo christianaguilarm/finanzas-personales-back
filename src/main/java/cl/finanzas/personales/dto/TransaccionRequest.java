@@ -38,8 +38,14 @@ public record TransaccionRequest(
         @DecimalMin(value = "0.01", message = "El monto devuelto debe ser mayor que cero")
         BigDecimal prestamoMontoDevuelto,
         /** Préstamos que salda la devolución. Si viene vacío se usa prestamoOrigenId. */
-        java.util.List<Long> prestamoOrigenIds
+        java.util.List<Long> prestamoOrigenIds,
+        /** false la deja fuera de los ingresos y egresos del mes; null equivale a true. */
+        Boolean incluirEnTotales
 ) {
+    public boolean incluirEnTotalesONoNulo() {
+        return incluirEnTotales == null || incluirEnTotales;
+    }
+
     /** Los préstamos seleccionados, sin repetir; vacío si no es una devolución. */
     public java.util.List<Long> prestamosSeleccionados() {
         if (prestamoOrigenIds != null && !prestamoOrigenIds.isEmpty()) {

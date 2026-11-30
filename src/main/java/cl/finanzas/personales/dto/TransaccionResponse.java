@@ -41,6 +41,7 @@ public record TransaccionResponse(
         Long prestamoOrigenId,
         String categoriaCodigoSistema,
         BigDecimal prestamoMontoDevuelto,
-        java.util.List<Long> prestamoOrigenIds
+        java.util.List<Long> prestamoOrigenIds,
+        boolean incluirEnTotales
 ) {
 }

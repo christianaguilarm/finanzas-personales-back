@@ -105,6 +105,13 @@ public class Transaccion {
 
     private Integer cuotaActual;
 
+    /**
+     * false deja la transacción fuera de los ingresos y egresos del mes (p. ej. un préstamo que
+     * se devuelve a los pocos días), pero sigue moviendo el saldo de la cuenta.
+     */
+    @Column(name = "incluir_en_totales", nullable = false, columnDefinition = "boolean default true")
+    private boolean incluirEnTotales = true;
+
     @Column(name = "creado_en", nullable = false)
     private LocalDateTime creadoEn = LocalDateTime.now();
 
