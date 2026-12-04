@@ -47,6 +47,9 @@ public interface TransaccionRepository extends JpaRepository<Transaccion, Long>,
 
     long countByCategoriaId(Long categoriaId);
 
+    /** Para avisar al importar un archivo que el movimiento parece estar ya registrado. */
+    boolean existsByUser_IdAndCuenta_IdAndFechaAndMonto(Long userId, Long cuentaId, LocalDate fecha, BigDecimal monto);
+
     long countBySubcategoriaId(Long subcategoriaId);
 
     /**
