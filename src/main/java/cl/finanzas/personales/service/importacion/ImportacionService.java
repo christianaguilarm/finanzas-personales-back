@@ -80,6 +80,10 @@ public class ImportacionService {
                         "El análisis no existe o venció. Sube el archivo de nuevo"));
     }
 
+    public void cancelar(UUID jobId, Long userId) {
+        jobs.cancelar(jobId, userId);
+    }
+
     ImportacionAnalisisResponse analizar(Long userId, ArchivoContenido archivo,
                                          List<CuentaResponse> cuentas, List<CategoriaResponse> categorias) {
         AnalisisIa analisis = ia.analizar(archivo, contexto(cuentas, categorias));
