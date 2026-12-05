@@ -107,6 +107,11 @@ Usa el SDK oficial `anthropic-java`, independiente del proveedor del chat.
   `GET /importaciones/analisis/{jobId}` → `{estado: PENDIENTE|LISTO|ERROR, resultado, error}`;
   `POST /importaciones/confirmar` con `{transacciones: TransaccionRequest[]}` guarda todo o nada.
 - El análisis corre en segundo plano porque Heroku corta los requests a los 30 s. Los resultados viven
-  en memoria 30 minutos y no se persiste nada hasta confirmar (sin cambios de esquema).
+  en memoria 30 minutos y no se persiste nada hasta confirmar.
 - El servicio limpia la propuesta: descarta ids de cuentas/categorías ajenos o de otro tipo, quita
   cuotas fuera de `CREDITO`, y marca posibles duplicados (misma cuenta, fecha y monto).
+- Límite semanal: cada usuario puede analizar `IMPORT_AI_LIMITE_SEMANAL` archivos (por defecto 5) de
+  lunes a domingo, hora de Chile. Se cuenta al iniciar el análisis (también si se cancela) y se devuelve
+  si falla. Al superarlo `POST /importaciones/analisis` responde 429; `GET /importaciones/cupo` entrega
+  `{limite, usados, restantes, renuevaEl}`. Se registra en la tabla `importacion_analisis`: antes de
+  desplegar, ejecutar `sql/V11__importacion_analisis.sql` en producción (`ddl-auto=validate`).

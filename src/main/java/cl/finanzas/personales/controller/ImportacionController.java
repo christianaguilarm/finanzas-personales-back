@@ -2,6 +2,7 @@ package cl.finanzas.personales.controller;
 
 import cl.finanzas.personales.dto.ImportacionConfirmarRequest;
 import cl.finanzas.personales.dto.ImportacionConfirmarResponse;
+import cl.finanzas.personales.dto.ImportacionCupoResponse;
 import cl.finanzas.personales.dto.ImportacionEstadoResponse;
 import cl.finanzas.personales.service.UsuarioActualService;
 import cl.finanzas.personales.service.importacion.ImportacionService;
@@ -40,6 +41,12 @@ public class ImportacionController {
     ) {
         UUID jobId = importacionService.iniciarAnalisis(usuarioActualService.idActual(jwt), archivo);
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(Map.of("jobId", jobId));
+    }
+
+    /** Análisis de archivos que le quedan al usuario esta semana. */
+    @GetMapping("/cupo")
+    public ImportacionCupoResponse cupo(@AuthenticationPrincipal Jwt jwt) {
+        return importacionService.cupo(usuarioActualService.idActual(jwt));
     }
 
     @GetMapping("/analisis/{jobId}")
