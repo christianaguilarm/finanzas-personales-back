@@ -90,3 +90,23 @@ Estas pruebas usan un proveedor HTTP local de prueba y H2 efímero: no consumen 
 modifican Postgres. Cubren autorización, validación, aislamiento de usuarios, errores del
 proveedor y confirmaciones concurrentes. Para una prueba real hace falta configurar la clave
 y arrancar el backend con el perfil y base de datos habituales.
+
+## Importación de movimientos desde archivos (Claude)
+
+Subir una cartola, estado de cuenta de tarjeta o planilla para que Claude proponga los movimientos.
+Usa el SDK oficial `anthropic-java`, independiente del proveedor del chat.
+
+- Variables: `ANTHROPIC_API_KEY` (obligatoria), `IMPORT_AI_MODEL` (por defecto `claude-opus-5-5`),
+  `IMPORT_AI_ENABLED`. Sin clave, `POST /importaciones/analisis` responde 503.
+- Formatos: PDF (también escaneados) e imágenes PNG/JPG/WEBP se envían tal cual; Excel `.xlsx/.xls`
+  se convierte a texto por hoja con Apache POI; CSV/TXT como texto. El tipo se detecta por los bytes.
+  Máximo 10 MB.
+- Se envía a Anthropic el archivo y la lista de cuentas y categorías del usuario (id, nombre, tipo).
+  Las categorías de préstamo no se ofrecen porque exigen datos que un archivo no trae.
+- Flujo: `POST /importaciones/analisis` (multipart `archivo`) → `202 {jobId}`;
+  `GET /importaciones/analisis/{jobId}` → `{estado: PENDIENTE|LISTO|ERROR, resultado, error}`;
+  `POST /importaciones/confirmar` con `{transacciones: TransaccionRequest[]}` guarda todo o nada.
+- El análisis corre en segundo plano porque Heroku corta los requests a los 30 s. Los resultados viven
+  en memoria 30 minutos y no se persiste nada hasta confirmar (sin cambios de esquema).
+- El servicio limpia la propuesta: descarta ids de cuentas/categorías ajenos o de otro tipo, quita
+  cuotas fuera de `CREDITO`, y marca posibles duplicados (misma cuenta, fecha y monto).
