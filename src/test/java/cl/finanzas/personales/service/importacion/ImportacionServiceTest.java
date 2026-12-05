@@ -51,6 +51,7 @@ class ImportacionServiceTest {
     @Mock CategoriaService categoriaService;
     @Mock TransaccionService transaccionService;
     @Mock TransaccionRepository transaccionRepository;
+    @Mock ImportacionCupoService cupo;
 
     ImportacionService service;
 
@@ -65,7 +66,7 @@ class ImportacionServiceTest {
     void setUp() {
         Clock clock = Clock.fixed(Instant.parse("2026-12-04T12:00:00Z"), ZoneId.of("America/Santiago"));
         service = new ImportacionService(extractor, ia, jobs, cuentaService, categoriaService,
-                transaccionService, transaccionRepository, new ObjectMapper(), clock);
+                transaccionService, transaccionRepository, new ObjectMapper(), clock, cupo);
     }
 
     private static AnalisisIa.MovimientoIa mov(String fecha, double monto, TipoTransaccion tipo,
@@ -149,7 +150,10 @@ class ImportacionServiceTest {
         when(extractor.extraer(archivo)).thenReturn(contenido);
         when(cuentaService.obtenerCuentasPorUsuario(USER)).thenReturn(List.of(tarjeta));
         when(categoriaService.obtenerCategoriasPorUsuario(USER)).thenReturn(categorias);
-        when(jobs.iniciar(eq(USER), any())).thenAnswer(inv -> {
+        UUID reserva = UUID.randomUUID();
+        when(cupo.reservar(USER, "a.csv")).thenReturn(reserva);
+        when(jobs.iniciar(eq(USER), any(), any())).thenAnswer(inv -> {
+            inv.<Runnable>getArgument(2).run();
             inv.<Supplier<?>>getArgument(1).get();
             return jobId;
         });
@@ -160,6 +164,25 @@ class ImportacionServiceTest {
         var contexto = org.mockito.ArgumentCaptor.forClass(String.class);
         verify(ia).analizar(eq(contenido), contexto.capture());
         assertThat(contexto.getValue()).contains("\"hoy\":\"2026-12-04\"").contains("Visa").doesNotContain("PRESTAMO");
+        verify(cupo).liberar(reserva);
+    }
+
+    @Test
+    void devuelveElCupoSiNoSePuedeIniciarElAnalisis() {
+        var archivo = new MockMultipartFile("archivo", "a.csv", "text/csv", "x".getBytes());
+        var contenido = new ArchivoContenido(ArchivoContenido.Formato.TEXTO, "a.csv", "text/plain", "x");
+        UUID reserva = UUID.randomUUID();
+        when(ia.disponible()).thenReturn(true);
+        when(extractor.extraer(archivo)).thenReturn(contenido);
+        when(cuentaService.obtenerCuentasPorUsuario(USER)).thenReturn(List.of(tarjeta));
+        when(categoriaService.obtenerCategoriasPorUsuario(USER)).thenReturn(categorias);
+        when(cupo.reservar(USER, "a.csv")).thenReturn(reserva);
+        when(jobs.iniciar(eq(USER), any(), any()))
+                .thenThrow(new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "ocupado"));
+
+        assertThatThrownBy(() -> service.iniciarAnalisis(USER, archivo))
+                .isInstanceOf(ResponseStatusException.class);
+        verify(cupo).liberar(reserva);
     }
 
     @Test

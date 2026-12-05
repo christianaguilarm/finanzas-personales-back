@@ -7,6 +7,7 @@ import cl.finanzas.personales.dto.ImportacionAnalisisResponse.CategoriaConteo;
 import cl.finanzas.personales.dto.ImportacionAnalisisResponse.MovimientoPropuesto;
 import cl.finanzas.personales.dto.ImportacionAnalisisResponse.Resumen;
 import cl.finanzas.personales.dto.ImportacionConfirmarResponse;
+import cl.finanzas.personales.dto.ImportacionCupoResponse;
 import cl.finanzas.personales.dto.ImportacionEstadoResponse;
 import cl.finanzas.personales.dto.TransaccionRequest;
 import cl.finanzas.personales.model.MedioPago;
@@ -58,6 +59,7 @@ public class ImportacionService {
     private final TransaccionRepository transaccionRepository;
     private final ObjectMapper mapper;
     private final Clock clock;
+    private final ImportacionCupoService cupo;
 
     /** Lee el archivo y las referencias del usuario dentro del request y deja el análisis corriendo. */
     public UUID iniciarAnalisis(Long userId, MultipartFile archivo) {
@@ -71,7 +73,18 @@ public class ImportacionService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Crea una cuenta antes de importar movimientos");
         }
         List<CategoriaResponse> categorias = categoriasImportables(categoriaService.obtenerCategoriasPorUsuario(userId));
-        return jobs.iniciar(userId, () -> analizar(userId, contenido, cuentas, categorias));
+        UUID reserva = cupo.reservar(userId, contenido.nombre());
+        try {
+            return jobs.iniciar(userId, () -> analizar(userId, contenido, cuentas, categorias),
+                    () -> cupo.liberar(reserva));
+        } catch (RuntimeException e) {
+            cupo.liberar(reserva);
+            throw e;
+        }
+    }
+
+    public ImportacionCupoResponse cupo(Long userId) {
+        return cupo.consultar(userId);
     }
 
     public ImportacionEstadoResponse estado(UUID jobId, Long userId) {
