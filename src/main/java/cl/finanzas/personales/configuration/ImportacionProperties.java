@@ -14,6 +14,8 @@ public class ImportacionProperties {
     private boolean enabled = true;
     private String apiKey = "";
     private String model = "claude-opus-5-5";
+    /** Archivos que cada usuario puede analizar por semana (lunes a domingo). */
+    private int limiteSemanal = 5;
 
     public boolean disponible() {
         return enabled && apiKey != null && !apiKey.isBlank();

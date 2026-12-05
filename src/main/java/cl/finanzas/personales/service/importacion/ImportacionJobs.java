@@ -49,6 +49,11 @@ public class ImportacionJobs {
     }
 
     public UUID iniciar(Long userId, Supplier<ImportacionAnalisisResponse> analisis) {
+        return iniciar(userId, analisis, () -> { });
+    }
+
+    /** @param alFallar se ejecuta si el análisis termina con error (no si se cancela). */
+    public UUID iniciar(Long userId, Supplier<ImportacionAnalisisResponse> analisis, Runnable alFallar) {
         long pendientes = jobs.values().stream()
                 .filter(j -> j.userId.equals(userId) && j.estado == Estado.PENDIENTE).count();
         if (pendientes >= MAX_PENDIENTES_POR_USUARIO) {
@@ -59,7 +64,7 @@ public class ImportacionJobs {
         Job job = new Job(userId, clock.instant().plus(VIGENCIA));
         jobs.put(id, job);
         try {
-            job.tarea = ejecutor.submit(() -> ejecutar(job, analisis));
+            job.tarea = ejecutor.submit(() -> ejecutar(job, analisis, alFallar));
         } catch (RejectedExecutionException e) {
             jobs.remove(id);
             throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
@@ -89,7 +94,7 @@ public class ImportacionJobs {
         if (job.tarea != null) job.tarea.cancel(true);
     }
 
-    private void ejecutar(Job job, Supplier<ImportacionAnalisisResponse> analisis) {
+    private void ejecutar(Job job, Supplier<ImportacionAnalisisResponse> analisis, Runnable alFallar) {
         if (job.cancelado) return;
         try {
             job.resultado = analisis.get();
@@ -97,11 +102,21 @@ public class ImportacionJobs {
         } catch (ResponseStatusException e) {
             job.error = e.getReason();
             job.estado = Estado.ERROR;
+            if (!job.cancelado) avisarFallo(alFallar);
         } catch (RuntimeException e) {
             if (job.cancelado) return;
             log.error("Fallo inesperado analizando un archivo de importación", e);
             job.error = "No se pudo analizar el archivo. Inténtalo nuevamente";
             job.estado = Estado.ERROR;
+            avisarFallo(alFallar);
+        }
+    }
+
+    private static void avisarFallo(Runnable alFallar) {
+        try {
+            alFallar.run();
+        } catch (RuntimeException e) {
+            log.warn("No se pudo devolver el cupo de un análisis fallido", e);
         }
     }
 

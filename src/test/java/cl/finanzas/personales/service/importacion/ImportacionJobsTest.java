@@ -84,6 +84,31 @@ class ImportacionJobsTest {
         }
     }
 
+    @Test
+    void avisaElFalloSoloSiNoSeCancelo() throws Exception {
+        var fallos = new java.util.concurrent.atomic.AtomicInteger();
+        var id = jobs.iniciar(7L, () -> {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "No se pudo leer");
+        }, fallos::incrementAndGet);
+        esperar(() -> jobs.estado(id, 7L).orElseThrow().estado() == Estado.ERROR);
+        esperar(() -> fallos.get() == 1);
+
+        var empezo = new CountDownLatch(1);
+        var cancelado = jobs.iniciar(7L, () -> {
+            empezo.countDown();
+            try {
+                Thread.sleep(10_000);
+            } catch (InterruptedException e) {
+                throw new IllegalStateException("interrumpido");
+            }
+            return null;
+        }, fallos::incrementAndGet);
+        empezo.await(5, TimeUnit.SECONDS);
+        jobs.cancelar(cancelado, 7L);
+        Thread.sleep(200);
+        assertThat(fallos.get()).isEqualTo(1);
+    }
+
     private static void esperar(java.util.function.BooleanSupplier condicion) throws InterruptedException {
         long limite = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
         while (!condicion.getAsBoolean()) {
