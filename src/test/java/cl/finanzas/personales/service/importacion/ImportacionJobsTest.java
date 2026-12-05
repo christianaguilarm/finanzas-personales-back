@@ -57,6 +57,33 @@ class ImportacionJobsTest {
         liberar.countDown();
     }
 
+    @Test
+    void cancelarInterrumpeElAnalisisYLiberaElCupo() throws Exception {
+        var empezo = new CountDownLatch(1);
+        var interrumpido = new CountDownLatch(1);
+        var id = jobs.iniciar(7L, () -> {
+            empezo.countDown();
+            try {
+                Thread.sleep(10_000);
+            } catch (InterruptedException e) {
+                interrumpido.countDown();
+            }
+            return null;
+        });
+        empezo.await(5, TimeUnit.SECONDS);
+
+        jobs.cancelar(id, 8L); // otro usuario no puede cancelarlo
+        assertThat(jobs.estado(id, 7L)).isPresent();
+
+        jobs.cancelar(id, 7L);
+        assertThat(interrumpido.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(jobs.estado(id, 7L)).isEmpty();
+        jobs.cancelar(id, 7L); // idempotente
+        for (int i = 0; i < ImportacionJobs.MAX_PENDIENTES_POR_USUARIO; i++) {
+            jobs.iniciar(7L, () -> null);
+        }
+    }
+
     private static void esperar(java.util.function.BooleanSupplier condicion) throws InterruptedException {
         long limite = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
         while (!condicion.getAsBoolean()) {

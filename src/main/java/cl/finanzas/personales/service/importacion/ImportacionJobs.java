@@ -18,6 +18,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Future;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -58,7 +59,7 @@ public class ImportacionJobs {
         Job job = new Job(userId, clock.instant().plus(VIGENCIA));
         jobs.put(id, job);
         try {
-            ejecutor.execute(() -> ejecutar(job, analisis));
+            job.tarea = ejecutor.submit(() -> ejecutar(job, analisis));
         } catch (RejectedExecutionException e) {
             jobs.remove(id);
             throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
@@ -76,7 +77,20 @@ public class ImportacionJobs {
         return Optional.of(new ImportacionEstadoResponse(id, job.estado, job.resultado, job.error));
     }
 
+    /**
+     * Descarta el análisis y corta la llamada a la IA si sigue en curso. Es idempotente: un
+     * análisis inexistente, vencido o de otro usuario no hace nada.
+     */
+    public void cancelar(UUID id, Long userId) {
+        Job job = jobs.get(id);
+        if (job == null || !job.userId.equals(userId)) return;
+        jobs.remove(id);
+        job.cancelado = true;
+        if (job.tarea != null) job.tarea.cancel(true);
+    }
+
     private void ejecutar(Job job, Supplier<ImportacionAnalisisResponse> analisis) {
+        if (job.cancelado) return;
         try {
             job.resultado = analisis.get();
             job.estado = Estado.LISTO;
@@ -84,6 +98,7 @@ public class ImportacionJobs {
             job.error = e.getReason();
             job.estado = Estado.ERROR;
         } catch (RuntimeException e) {
+            if (job.cancelado) return;
             log.error("Fallo inesperado analizando un archivo de importación", e);
             job.error = "No se pudo analizar el archivo. Inténtalo nuevamente";
             job.estado = Estado.ERROR;
@@ -107,6 +122,8 @@ public class ImportacionJobs {
         volatile Estado estado = Estado.PENDIENTE;
         volatile ImportacionAnalisisResponse resultado;
         volatile String error;
+        volatile boolean cancelado;
+        volatile Future<?> tarea;
 
         Job(Long userId, Instant expiraEn) {
             this.userId = userId;

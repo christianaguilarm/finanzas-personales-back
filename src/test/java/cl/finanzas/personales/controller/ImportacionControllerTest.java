@@ -26,6 +26,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -61,6 +62,15 @@ class ImportacionControllerTest {
         mvc.perform(multipart("/importaciones/analisis").file(archivo).with(jwt()))
                 .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.jobId").value(jobId.toString()));
+    }
+
+    @Test
+    void cancelarUsaElUsuarioDelTokenYResponde204() throws Exception {
+        UUID jobId = UUID.randomUUID();
+        when(usuario.idActual(any())).thenReturn(7L);
+        mvc.perform(delete("/importaciones/analisis/" + jobId)).andExpect(status().isUnauthorized());
+        mvc.perform(delete("/importaciones/analisis/" + jobId).with(jwt())).andExpect(status().isNoContent());
+        verify(importacion).cancelar(jobId, 7L);
     }
 
     @Test
