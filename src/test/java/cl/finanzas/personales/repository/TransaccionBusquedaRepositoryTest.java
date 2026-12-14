@@ -44,7 +44,7 @@ class TransaccionBusquedaRepositoryTest {
         em.persist(panoteca);
 
         movimiento(tenpo, "6820", "Agua", null, obligatorios, null);
-        movimiento(tenpo, "23638", null, null, gustos, null);
+        movimiento(tenpo, "23638", "Compras en el supermercado", null, gustos, null);
         movimiento(falabella, "113135", "Compra mensual", "Supermercado", null, panoteca);
         movimiento(falabella, "6820", "Otra agua", null, null, null);
         movimiento(cuenta(usuario("ajeno@example.com"), "Ajena"), "6820", "Agua", null, null, null);
@@ -59,6 +59,12 @@ class TransaccionBusquedaRepositoryTest {
     }
 
     @Test
+    void encuentraUnFragmentoEnMedioDeLaDescripcion() {
+        assertEquals(List.of("23638.00", "113135.00"), montos(filtros("sup")));
+        assertEquals(List.of("23638.00"), montos(filtros("Compras EN el")));
+    }
+
+    @Test
     void buscaPorMontoConOSinSeparadorDeMiles() {
         assertEquals(List.of("6820.00", "6820.00"), montos(filtros("6.820")));
         assertEquals(List.of("6820.00", "6820.00"), montos(filtros("6820")));
@@ -69,7 +75,8 @@ class TransaccionBusquedaRepositoryTest {
         assertEquals(List.of("23638.00"), montos(filtros("gustos")));
         assertEquals(List.of("6820.00", "23638.00"), montos(filtros("tenpo")));
         assertEquals(List.of("113135.00"), montos(filtros("panoteca")));
-        assertEquals(List.of("113135.00"), montos(filtros("supermerc")));
+        // Una por la descripción y otra solo por el nombre del recurrente ("Compra mensual").
+        assertEquals(List.of("23638.00", "113135.00"), montos(filtros("supermercado")));
     }
 
     @Test
