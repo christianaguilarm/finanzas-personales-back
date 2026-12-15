@@ -36,5 +36,8 @@ public class TransaccionFiltroQuery {
     private Boolean esRecurrente;
     private BigDecimal montoMin;
     private BigDecimal montoMax;
+
+    /** Texto libre: descripción, recurrente, categoría, cuenta, comercio o monto. */
+    private String q;
 }
 
