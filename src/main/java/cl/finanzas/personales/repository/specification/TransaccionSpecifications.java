@@ -2,11 +2,16 @@ package cl.finanzas.personales.repository.specification;
 
 import cl.finanzas.personales.dto.TransaccionFiltroQuery;
 import cl.finanzas.personales.model.Transaccion;
+import jakarta.persistence.criteria.CriteriaBuilder;
+import jakarta.persistence.criteria.Expression;
+import jakarta.persistence.criteria.JoinType;
 import jakarta.persistence.criteria.Predicate;
+import jakarta.persistence.criteria.Root;
 import org.springframework.data.jpa.domain.Specification;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.time.YearMonth;
 
 public final class TransaccionSpecifications {
@@ -72,6 +77,11 @@ public final class TransaccionSpecifications {
                 predicates.add(cb.lessThanOrEqualTo(root.get("monto"), filtros.getMontoMax()));
             }
 
+            Predicate busqueda = coincideTexto(root, cb, filtros.getQ());
+            if (busqueda != null) {
+                predicates.add(busqueda);
+            }
+
             if (filtros.getTagId() != null) {
                 predicates.add(cb.equal(root.join("tags").get("id"), filtros.getTagId()));
                 if (query != null) {
@@ -81,6 +91,42 @@ public final class TransaccionSpecifications {
 
             return cb.and(predicates.toArray(new Predicate[0]));
         };
+    }
+
+    /**
+     * Búsqueda libre dentro de los demás filtros. Los montos se buscan sin separadores
+     * de miles ("6.820" encuentra 6820), y las relaciones opcionales van con LEFT JOIN
+     * para no descartar transacciones sin comercio o sin subcategoría.
+     */
+    private static Predicate coincideTexto(Root<Transaccion> root, CriteriaBuilder cb, String texto) {
+        if (texto == null || texto.isBlank()) {
+            return null;
+        }
+        String termino = texto.trim().toLowerCase(Locale.ROOT);
+        String patron = "%" + escaparLike(termino) + "%";
+
+        List<Predicate> opciones = new ArrayList<>();
+        opciones.add(contiene(cb, root.get("descripcion"), patron));
+        opciones.add(contiene(cb, root.get("nombreRecurrente"), patron));
+        opciones.add(contiene(cb, root.join("categoria", JoinType.LEFT).get("nombre"), patron));
+        opciones.add(contiene(cb, root.join("subcategoria", JoinType.LEFT).get("nombre"), patron));
+        opciones.add(contiene(cb, root.join("cuenta", JoinType.LEFT).get("nombre"), patron));
+        opciones.add(contiene(cb, root.join("comercio", JoinType.LEFT).get("nombre"), patron));
+
+        String digitos = termino.replaceAll("[.\\s$]", "");
+        if (digitos.matches("\\d+(,\\d+)?")) {
+            opciones.add(cb.like(root.get("monto").as(String.class), "%" + digitos.replace(',', '.') + "%"));
+        }
+
+        return cb.or(opciones.toArray(new Predicate[0]));
+    }
+
+    private static Predicate contiene(CriteriaBuilder cb, Expression<String> campo, String patron) {
+        return cb.like(cb.lower(campo), patron, '\\');
+    }
+
+    private static String escaparLike(String texto) {
+        return texto.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
     }
 
     public static Specification<Transaccion> recurrentesParaProyeccion(Long userId) {
